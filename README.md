@@ -1,0 +1,59 @@
+# Ocean CO₂ Data Valuation
+
+Which ship observations help reconstruct surface ocean CO₂ where ships did not sample? This Streamlit dashboard explores that question across five climate model testbeds. It uses saved results, so you can compare regions, sampling periods and seasons without retraining XGBoost.
+
+## Run locally
+
+From a terminal with Python 3.11 installed, run the following commands on macOS or Linux.
+
+```bash
+git clone https://github.com/OceanCarbon-LDEO-Columbia/Ocean-CO2-Data-Valuation.git
+cd Ocean-CO2-Data-Valuation
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m streamlit run shapley_explorer_app.py
+```
+
+Open [localhost:8501](http://localhost:8501) and select **Start here**. Press Ctrl+C in the terminal to stop the app.
+
+## Run on LEAP JupyterHub
+
+Open a JupyterLab terminal in the repository root. With the dependencies installed in the active Python environment, run the following command.
+
+```bash
+python -m streamlit run shapley_explorer_app.py \
+  --server.port 8501 --server.headless true --server.address 127.0.0.1 \
+  -- --results Results --withholding Withholding
+```
+
+Keep the terminal running. In the browser, replace the part of your JupyterLab URL after `/user/<username>/` with `proxy/8501/`. The server runs on LEAP, so your laptop's localhost address will not reach it.
+
+## Explore the results
+
+- **Full record.** Select **By ocean area** for the global runs or **Unweighted** for biomes 11 and 16. Compare starting sizes 0 and 5 with the same target and weighting. At 0, every source receives credit. At 5, the first five sources in each order form a starting group and only later additions receive credit.
+- **Missing recent data.** The model keeps the observations outside a selected window in every fit. Compare the error with that base alone against the error after adding recent observations. The alternate-year experiment selects 2019, 2021 and 2023 while retaining 2020 and 2022.
+- **Season removal.** Compare the effect of removing one season's observations with removing the same number of observations from other months in the eligible region and years.
+
+A **source** is a group of training observations. A **target** is where reconstruction error is measured. The standard runs estimate Shapley values using 200 sampled orders. A positive value means that adding the source reduced root mean squared error (RMSE) on average. A contribution of +1 µatm means an average reduction of 1 µatm across credited orders.
+
+The testbeds are CESM2 r10, CESM2-WACCM r2, MPI-ESM1-2-LR r12, GFDL-ESM4 r1 and CanESM5 r5. The climate simulations provide reference values and the SOCAT sampling pattern determines which grid cell months are treated as observed.
+
+## Change or add results
+
+In the sidebar, set **Shapley results folder** to the parent of the individual experiment folders. **Missing-data results folder** is a separate input for the older testbed analysis. Paths refer to the machine running Streamlit.
+
+| Included results | Expected files relative to the selected folder |
+|---|---|
+| 30 full-record runs | `<run>/approx_meta.json` and `<run>/approx_scores.npz` |
+| 75 withholding summaries | `<run>/withhold_summary.json`. Keep `fixed_base_meta_*.json` and `approx_scores.npz` alongside it for interval calculations. |
+| 30 seasonal summaries | `winter_ablation_areaw/<model>/summary.csv` or `season_ablation_areaw/<season>/<model>/summary.csv` |
+| Older testbed analysis | `partB_withholding_deltas.csv` and optional `partA_error_by_year.csv` under `Withholding/` |
+
+If a new run is missing, check the weighting and starting size filters, then clear the Streamlit cache or restart the app. The full-record scores summarize the evaluation period. They do not contain annual Shapley values.
+
+## Deployment and scope
+
+For [Streamlit Community Cloud](https://share.streamlit.io/), select this repository, branch `main` and entry point `shapley_explorer_app.py`. Keep the results directories beside the entry point.
+
+[valuation_summary.py](valuation_summary.py) is a separate plotting utility. It expects its own model folder names and a biome grid. Its maps are not yet integrated into the dashboard. This repository contains the explorer and saved results. Reproducing the training runs requires the separate valuation pipeline and model inputs.
