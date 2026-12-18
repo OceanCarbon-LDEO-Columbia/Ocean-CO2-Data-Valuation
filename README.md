@@ -56,4 +56,12 @@ If a new run is missing, check the weighting and starting size filters, then cle
 
 For [Streamlit Community Cloud](https://share.streamlit.io/), select this repository, branch `main` and entry point `shapley_explorer_app.py`. Keep the results directories beside the entry point.
 
-[valuation_summary.py](valuation_summary.py) is a separate plotting utility. It expects its own model folder names and a biome grid. Its maps are not yet integrated into the dashboard. This repository contains the explorer and saved results. Reproducing the training runs requires the separate valuation pipeline and model inputs.
+This repository contains the explorer and saved results. Reproducing the training runs requires the separate valuation pipeline and model inputs.
+
+## Biome maps
+
+Open **Biome maps** and choose **By ocean area** in the sidebar for the global target or **Unweighted** for biomes 11 and 16. Select a single climate model or **Across models**. The maps use the current permutation and minimum coalition size settings. Download the figure as a PNG or its values as a CSV.
+
+The maps use [valuation_summary.py](valuation_summary.py) to divide each source value by that model's largest positive Shapley value. The two panels show the mean and sample standard deviation of those normalized values across models. A yellow outline marks a regional target. Gray indicates land or missing values.
+
+The bundled one-degree grid in `biomes_1deg.npz` comes from the project's `biomes_lat_lon_source.csv` lookup, with biomes 5 and 6 combined. The dashboard requires no LEAP credentials to draw maps.

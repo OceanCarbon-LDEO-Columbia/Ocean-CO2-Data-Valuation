@@ -211,13 +211,18 @@ def _draw_map(fig, ax, biome_da, table, value_col, title, cmap, vmin, vmax,
     for b_id, val in zip(sub["biome"].astype(int), sub[value_col].astype(float)):
         results_da = results_da.where(biome_da != b_id, val)
 
-    ax.set_title(title, fontsize=12, fontweight="bold")
-    ax.add_feature(cfeature.LAND, facecolor="#555555", zorder=2)
-    ax.add_feature(cfeature.COASTLINE, edgecolor="#666666", linewidth=0.5, zorder=3)
-    ax.add_feature(cfeature.OCEAN, facecolor="none", zorder=0)
+    if biome_da.attrs.get("offline"):
+        # The local grid already masks land. Avoid downloading Natural Earth on the server.
+        ax.set_global()
+        ax.set_facecolor("#56636b")
+    else:
+        ax.add_feature(cfeature.LAND, facecolor="#555555", zorder=2)
+        ax.add_feature(cfeature.COASTLINE, edgecolor="#666666", linewidth=0.5, zorder=3)
+        ax.add_feature(cfeature.OCEAN, facecolor="none", zorder=0)
 
     im = results_da.plot(ax=ax, transform=ccrs.PlateCarree(), vmin=vmin, vmax=vmax,
                          cmap=cmap, add_colorbar=False, zorder=1)
+    ax.set_title(title, fontsize=12, fontweight="bold")
 
     # biome perimeters: black, or yellow for the task biome(s)
     biome_matrix = biome_da.values
@@ -417,3 +422,57 @@ def valuation_single(prefix, task, model, results_dir=DEFAULT_RESULTS_DIR, biome
             for ext in fig_formats:
                 fig.savefig(os.path.join(out_dir, f"{base}_map.{ext}"), dpi=300, bbox_inches="tight")
     return table, fig
+
+
+def dashboard_table(values):
+    """Align source codes across the runs selected in the explorer."""
+    table = pd.DataFrame(values).rename_axis("biome_name")
+    unknown = set(table.index) - set(BIOME_DICT)
+    if unknown:
+        raise ValueError(f"Unmapped source codes: {sorted(unknown)}")
+    normalized = table.apply(norm_alt)
+    if normalized.isna().all().any():
+        raise ValueError("Each model needs a positive value. Try more permutations.")
+    result = normalized.add_suffix("_norm_alt")
+    if len(table.columns) == 1:
+        result.columns = ["norm_alt"]
+        result.insert(0, "shapley", table.iloc[:, 0])
+    else:
+        result["n_models"] = normalized.count(axis=1)
+        result["mean_norm_alt"] = normalized.mean(axis=1)
+        result["std_norm_alt"] = normalized.std(axis=1, ddof=1)
+    result = result.reset_index()
+    result.insert(0, "biome", result.biome_name.map(BIOME_DICT))
+    return result.sort_values("biome").reset_index(drop=True)
+
+
+def dashboard_figure(table, title, targets):
+    """Render the supplied norm-alt maps using a local one-degree biome grid."""
+    from pathlib import Path
+    import xarray as xr
+    import cartopy.crs as ccrs
+    from matplotlib.figure import Figure
+
+    with np.load(Path(__file__).with_name("biomes_1deg.npz")) as grid:
+        ids = grid["biomes"]
+    biomes = xr.DataArray(
+        np.where(ids, ids, np.nan),
+        coords={"lat": np.arange(180) - 89.5, "lon": np.arange(360) - 179.5},
+        dims=["lat", "lon"], attrs={"offline": True},
+    )
+    if "norm_alt" in table:
+        panels = [("norm_alt", "Normalized Shapley value", MEAN_STYLE)]
+    else:
+        panels = [("mean_norm_alt", "Mean normalized Shapley value", MEAN_STYLE),
+                  ("std_norm_alt", "Standard deviation across models", STD_STYLE)]
+    fig = Figure(figsize=(7.6 * len(panels), 5.1))
+    fig.subplots_adjust(left=0.015, right=0.985, top=0.82, bottom=0.14, wspace=0.04)
+    fig.suptitle(title, fontsize=13, fontweight="bold")
+    for i, (col, label, style) in enumerate(panels, 1):
+        ax = fig.add_subplot(1, len(panels), i, projection=ccrs.Robinson(central_longitude=200))
+        # Use the original palettes with limits that include all displayed values.
+        bound = max(0.25 if col == "std_norm_alt" else 1.0, float(table[col].abs().max()))
+        opts = dict(style, vmin=0 if col == "std_norm_alt" else -bound, vmax=bound, cbar_lims=None)
+        _draw_map(fig, ax, biomes, table, col, label, yellow_biomes=targets,
+                  yellow_color="#ffdf00", cbar_label="Dimensionless", **opts)
+    return fig

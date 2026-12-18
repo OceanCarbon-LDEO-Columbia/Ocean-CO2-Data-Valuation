@@ -29,6 +29,8 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+from biome_maps import show_maps
+
 HELPS, HURTS, UNCLEAR, AXIS = "#2a78d6", "#eb6834", "#a8a69f", "#c3c2b7"
 
 # Time coverage of the pipeline (data_valuation_v3_XGB*.py): climate model inputs are monthly,
@@ -515,7 +517,7 @@ def settings_for(row) -> tuple[int, int]:
 
 tabs = st.tabs(["Start here", "Which data matters?", "Compare climate models", "Every model and target",
                 "Missing recent data", "Recent data: all models", "Season removal", "Details: combinations",
-                "Run plots"])
+                "Biome maps"])
 
 # ---- Start here ----------------------------------------------------------
 with tabs[0]:
@@ -540,7 +542,8 @@ with tabs[0]:
         "- **Season removal:** how much worse the estimate gets without one season's measurements in the "
         "south (e.g. winter, June to August, south of 30°S), compared with removing the same number of "
         "random measurements.\n"
-        "- **Details: combinations** and **Run plots:** the raw material behind the numbers.")
+        "- **Biome maps** shows normalized source values for one model or their mean and spread across models.\n"
+        "- **Details: combinations** shows the sampled groups behind the estimates.")
     st.subheader("Definitions")
     for term, text in GLOSSARY.items():
         st.markdown(f"**{term}:** {text}")
@@ -1094,9 +1097,9 @@ with tabs[7]:
 
 # ---- Run plots -------------------------------------------------------------
 with tabs[8]:
-    if runs.empty:
-        st.info("No finished Shapley runs yet.")
-    else:
+    show_maps(runs, shapley, settings_for)
+    if not runs.empty and any((Path(f) / "plots").is_dir() for f in runs.folder):
+        st.subheader("Saved run plots")
         pick_p = st.selectbox("Climate model and target region", runs["label"], key="plot_pick")
         pngs = sorted((Path(runs.set_index("label").loc[pick_p, "folder"]) / "plots").glob("*.png"))
         if not pngs:
