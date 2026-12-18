@@ -1,0 +1,17 @@
+source,shapley,biased_shapley,method,min_coalition_size,n_permutations,seed,count
+SO SPSS,6.326262721362185,,approx_permutation_min_size,5,200,42,18570
+SO STSS,4.207589267198765,,approx_permutation_min_size,5,200,42,13529
+SO ICE,3.1699565829113343,,approx_permutation_min_size,5,200,42,14818
+SP STPS,0.5165514271899653,,approx_permutation_min_size,5,200,42,21965
+IND,0.19835608808468383,,approx_permutation_min_size,5,200,42,5122
+NA SPSS,0.19451333687229966,,approx_permutation_min_size,5,200,42,38660
+SA STPS,0.15951657008927786,,approx_permutation_min_size,5,200,42,6278
+NP STPS,0.13691298935243204,,approx_permutation_min_size,5,200,42,47923
+Pac EQU,0.10003508897938229,,approx_permutation_min_size,5,200,42,26435
+NP ICE,0.09871906085508597,,approx_permutation_min_size,5,200,42,4279
+NP STSS,0.08202339985198759,,approx_permutation_min_size,5,200,42,25701
+NA ICE,-0.009869121398664,,approx_permutation_min_size,5,200,42,2171
+Atl EQU,-0.05983184560502181,,approx_permutation_min_size,5,200,42,3277
+NA STPS,-0.10925653343859666,,approx_permutation_min_size,5,200,42,32816
+NA STSS,-0.14829204210558555,,approx_permutation_min_size,5,200,42,17631
+NP SPSS,-0.22076776738974066,,approx_permutation_min_size,5,200,42,27417

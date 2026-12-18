@@ -1,0 +1,9 @@
+streamlit
+pandas
+numpy
+altair
+matplotlib
+scipy
+xarray
+cartopy
+cmocean
