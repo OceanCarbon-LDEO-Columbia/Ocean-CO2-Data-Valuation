@@ -11,6 +11,8 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+from column_guide import column_guide
+
 LINE, MODEL_LINE = "#2a78d6", "#8a8984"
 TARGETS = {"biomes_all": "Whole ocean (all biomes)", "biome11": "North Atlantic subtropics (biome 11)",
            "biome16": "Southern Ocean subpolar (biome 16)"}
@@ -59,20 +61,35 @@ def show_annual(results_dir: str) -> None:
     measure = right.selectbox("Measure", list(MEASURES), key="annual_measure")
     col, axis_title, note = MEASURES[measure]
     df = data[data["target"] == target]
+    average_all = "All models (average)"
+    model = st.selectbox("Climate model", [average_all] + sorted(df["model"].unique()), key="annual_model",
+                         help="Show the average over the climate models, or one climate model on its own.")
+    single = model != average_all
     mean = df.groupby("year")[col].agg(["mean", "min", "max"]).reset_index()
     trends = trend_table(df, col)
     slopes = trends["Trend (µatm per decade)"]
     n_models, first, last = len(trends), mean.iloc[0], mean.iloc[-1]
+    shown = mean
+    if single:
+        shown = df[df["model"] == model].rename(columns={col: "mean"})[["year", "mean"]].sort_values("year")
+        first, last = shown.iloc[0], shown.iloc[-1]
+    word_avg = "" if single else ", average"
+    own = trends.set_index("Climate model").loc[model] if single else None
 
     a, b, c = st.columns(3)
-    a.metric(f"{int(first['year'])}, average", f"{first['mean']:.2f} µatm")
-    b.metric(f"{int(last['year'])}, average", f"{last['mean']:.2f} µatm")
-    c.metric("Trend per decade, average", f"{slopes.mean():+.2f} µatm",
-             help=f"Straight-line fit per climate model, then averaged. Range {slopes.min():+.2f} to "
-                  f"{slopes.max():+.2f}.")
+    a.metric(f"{int(first['year'])}{word_avg}", f"{first['mean']:.2f} µatm")
+    b.metric(f"{int(last['year'])}{word_avg}", f"{last['mean']:.2f} µatm")
+    slope = own["Trend (µatm per decade)"] if single else slopes.mean()
+    c.metric(f"Trend per decade{word_avg}", f"{round(slope, 2) + 0.0:+.2f} µatm",
+             help="Straight-line fit through every year." if single else
+                  f"Straight-line fit per climate model, then averaged. Range {slopes.min():+.2f} to {slopes.max():+.2f}.")
     up = int((slopes > 0).sum())
     word, count = ("upward", up) if up * 2 >= n_models else ("downward", n_models - up)
-    st.markdown(f"**In short:** the trend is {word} in {count} of {n_models} climate models. {note}")
+    if single:
+        st.markdown(f"**In short:** in {model} the measure changes by {round(slope, 2) + 0.0:+.2f} µatm per decade, and a "
+                    f"typical year sits {own['Usual year-to-year wobble (µatm)']:.2f} µatm from that line. {note}")
+    else:
+        st.markdown(f"**In short:** the trend is {word} in {count} of {n_models} climate models. {note}")
 
     x = alt.X("year:Q", title="Evaluation year",
               axis=alt.Axis(format="d", values=list(range(int(first["year"]), int(last["year"]) + 1, 3))),
@@ -84,11 +101,12 @@ def show_annual(results_dir: str) -> None:
         x=x, y=alt.Y(f"{col}:Q", scale=y_scale), detail="model:N",
         tooltip=[alt.Tooltip("model", title="Climate model"), alt.Tooltip("year", title="Year", format="d"),
                  alt.Tooltip(col, title=axis_title, format=".2f")])
-    average = alt.Chart(mean).mark_line(strokeWidth=3, color=LINE, point=alt.OverlayMarkDef(size=60, color=LINE)).encode(
+    average = alt.Chart(shown).mark_line(strokeWidth=3, color=LINE, point=alt.OverlayMarkDef(size=60, color=LINE)).encode(
         x=x, y=alt.Y("mean:Q", scale=y_scale),
-        tooltip=[alt.Tooltip("year", title="Year", format="d"), alt.Tooltip("mean", title="Average", format=".2f"),
-                 alt.Tooltip("min", title="Lowest model", format=".2f"),
-                 alt.Tooltip("max", title="Highest model", format=".2f")])
+        tooltip=[alt.Tooltip("year", title="Year", format="d"),
+                 alt.Tooltip("mean", title=model if single else "Average", format=".2f")]
+                + ([] if single else [alt.Tooltip("min", title="Lowest model", format=".2f"),
+                                      alt.Tooltip("max", title="Highest model", format=".2f")]))
     layers = [band, models, average]
     if col == "bias":
         layers.append(alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color=MODEL_LINE).encode(y="y:Q"))
@@ -97,7 +115,7 @@ def show_annual(results_dir: str) -> None:
                 "Every grid cell counts the same. ")
                + "Measured on cells ships did not visit. The sidebar settings do not change this tab.")
     with st.expander("How to read this"):
-        st.markdown("- **Thick blue line** = average across climate models. **Shading** = lowest to highest model. "
+        st.markdown(f"- **Thick blue line** = {model if single else 'average across climate models'}. **Shading** = lowest to highest model. "
                     "**Thin gray lines** = each climate model (hover for its name).\n"
                     + ("- The vertical axis does not start at zero, so small changes look larger.\n" if col == "rmse" else "")
                     + "- This is the error of the whole estimate in each year. It does not say how much each biome "
@@ -107,6 +125,21 @@ def show_annual(results_dir: str) -> None:
     st.dataframe(trends.round(2), hide_index=True, width="stretch")
     st.caption("Trend = slope of a straight line through the 16 years. Wobble = typical distance of a year from that "
                "line. A trend that is small next to the wobble should not be read as a real change.")
+    y0, y1 = str(int(first["year"])), str(int(last["year"]))
+    t0 = trends.iloc[0]
+    column_guide([
+        ("Climate model", "The simulated ocean, with its member number.", "One row per model."),
+        ("Trend (µatm per decade)", "How fast the measure changes over time. Above 0 = rising.",
+         "Slope of the best-fit straight line through all the years, times 10."),
+        (f"{y0}, {y1}", f"The {axis_title} in the first and last year.", {
+            "rmse": "RMSE on that year's cells only.",
+            "bias": "Average of estimate minus truth on that year's cells.",
+            "improvement": "Error of guessing the training average minus error of the model, on that year's cells."}[col]),
+        ("Usual year-to-year wobble (µatm)", "How far a typical year sits from the straight line.",
+         "Standard deviation of the distances from the line."),
+    ], f"{t0['Climate model']} goes from {t0[y0]:.2f} to {t0[y1]:.2f} µatm, a trend of "
+       f"{round(t0['Trend (µatm per decade)'], 2) + 0.0:+.2f} per decade with a wobble of {t0['Usual year-to-year wobble (µatm)']:.2f}. "
+       "The trend uses every year, so it can differ from the change between the first and last year.")
     with st.expander("Every value"):
         st.dataframe(df.pivot(index="year", columns="model", values=col).round(2), width="stretch")
     st.download_button("Download these values (CSV)", df.to_csv(index=False), file_name=f"yearly_{target}.csv")

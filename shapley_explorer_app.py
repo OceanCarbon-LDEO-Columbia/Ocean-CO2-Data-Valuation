@@ -31,6 +31,7 @@ import streamlit as st
 
 from annual_errors import show_annual
 from biome_maps import show_maps
+from column_guide import column_guide
 
 HELPS, HURTS, UNCLEAR, AXIS = "#2a78d6", "#eb6834", "#a8a69f", "#c3c2b7"
 
@@ -45,7 +46,7 @@ def dates_panel(rows: list[tuple[str, str, str]]) -> None:
     st.markdown("| | Months | Grid cells |\n|---|---|---|\n"
                 + "\n".join(f"| **{a}** | {b} | {c} |" for a, b, c in rows))
 
-st.set_page_config(page_title="Ocean data value explorer", layout="wide")
+st.set_page_config(page_title="Ocean data value explorer", layout="wide", page_icon="🌊")
 
 
 def cli_args() -> argparse.Namespace:
@@ -120,7 +121,8 @@ GLOSSARY = {
     "Combinations (permutations)": "The value is averaged over random orders of adding biomes. More orders "
                                    "= steadier numbers. The runs use 200.",
     "Minimum combination size": "Only count a biome's contribution when it joins at least this many other "
-                                "biomes. Amanda's runs use 5, which ignores unrealistic cases with almost no data.",
+                                "biomes. The original runs use 5, which ignores cases with almost no data. The December "
+                                "2026 runs use 0, so every biome gets credit in every order.",
     "Normalizing": "Rescaling each model's values so models with larger overall errors do not dominate the "
                    "average. 'Share of total' divides by the sum of the absolute values.",
     "Spread across models": "How much the climate models disagree (standard deviation). A small spread "
@@ -577,6 +579,14 @@ with tabs[0]:
             columns={"model": "Climate model", "member": "Member", "task_plain": "Target region",
                      "n_permutations": "Combinations", "min_size": "Min combination size"}),
             hide_index=True, width="stretch")
+        column_guide([
+            ("Climate model", "The simulated ocean used as the truth.", "Set when the run was started."),
+            ("Member", "Which simulation of that climate model.", "The model's own label, for example r10i1p1f1."),
+            ("Target region", "Where the error is measured.", "Set when the run was started."),
+            ("Combinations", "How many random orders of adding biomes were averaged.", "Set when the run was started."),
+            ("Min combination size", "How many biomes at the start of each order get no credit.",
+             "Set when the run was started: 0 or 5."),
+        ])
 
 # ---- Which data matters? -------------------------------------------------
 with tabs[1]:
@@ -620,6 +630,19 @@ with tabs[1]:
         st.dataframe(df[["rank", "biome", "value", "low", "high", "verdict", "times"]].rename(columns={
             "rank": "Rank", "biome": "Biome", "value": "Value (µatm)", "low": "Range low", "high": "Range high",
             "verdict": "Verdict", "times": "Times measured"}).round(2), width="stretch", hide_index=True)
+        column_guide([
+            ("Rank", "1 = the most useful data in this climate model.", "Biomes sorted by Value, highest first."),
+            ("Value (µatm)", "How much this biome's data lowers the error. Negative = it raises the error.",
+             "In each random order: error before adding the biome minus error after. Then the average over the orders."),
+            ("Range low, Range high", "Where the value would likely fall (95%) with different random orders.",
+             "Value minus or plus 1.96 times the standard error (standard deviation over orders, divided by the square "
+             "root of Times measured)."),
+            ("Verdict", "Whether we can trust the sign of the value.",
+             "Helps if the whole range is above 0, Hurts if it is all below 0, otherwise Unclear."),
+            ("Times measured", "How many orders gave this biome credit.",
+             f"Orders where it was added after the first {ms_r} biomes, out of {np_r}."),
+        ], f"{top['biome']} is rank 1. Over {int(top['times'])} orders, adding its data lowered the error by "
+           f"{top['value']:.2f} µatm on average, with a likely range of {top['low']:.2f} to {top['high']:.2f}.")
 
 # ---- Compare climate models ----------------------------------------------
 with tabs[2]:
@@ -672,6 +695,21 @@ with tabs[2]:
         table.insert(0, "Rank", np.arange(1, len(table) + 1))
         st.subheader("Ranking by average value")
         st.dataframe(table.round(3), width="stretch")
+        how_c = ("The biome's raw value in that model (µatm)." if norm == "Raw µatm" else
+                 "The biome's raw value divided by the sum of all values in that model, "
+                 + ("ignoring minus signs." if norm.startswith("Share of total") else "keeping minus signs.")
+                 + " 0.12 means 12%.")
+        first_c = wide.loc[summ["code"].iloc[0]]
+        column_guide([
+            ("Rank", "1 = the most valuable data on average. It may not be first in every model.",
+             "Biomes sorted by Average, highest first. It can change with 'Show values as'."),
+            ("Each climate model", "The biome's value in that simulated ocean.", how_c),
+            ("Average", "The biome's typical value.", "Sum of the climate model columns divided by the number of models."),
+            ("Spread", "How much the models disagree. Small = they agree.",
+             "Standard deviation of the climate model columns."),
+        ], f"{top['biome']}: ({' + '.join(f'{x:.3f}' for x in first_c)}) / {n_models} = {top['mean']:.3f}"
+           + (f", with a spread of {top['spread']:.3f}." if n_models > 1 else ".")
+           + " If the gap between two ranks is smaller than their spread, treat them as a near tie.")
         if n_models > 1:
             st.subheader("Rank in each climate model")
             ranks = wide.loc[summ["code"]].rank(ascending=False, method="min").astype(int)
@@ -681,6 +719,14 @@ with tabs[2]:
             st.dataframe(ranks, width="stretch")
             st.caption("1 = most valuable biome in that climate model. If a biome's best and worst ranks are close, "
                        "all models agree on how important it is.")
+            column_guide([
+                ("Overall rank", "The rank from the table above.", "Biomes sorted by their average across models."),
+                ("Each climate model", "The biome's place in that model alone.",
+                 "Biomes sorted by value within that model, highest first."),
+                ("Best rank, Worst rank", "How far the biome moves between models.",
+                 "The smallest and largest number across the climate model columns."),
+            ], f"{ranks.index[0]} is rank 1 overall. Across the models its place ranges from "
+               f"{ranks['Best rank'].iloc[0]} to {ranks['Worst rank'].iloc[0]}.")
         st.download_button("Download this table (CSV)", table.to_csv(), file_name=f"values_across_models.csv")
 
 # ---- Every model and target ------------------------------------------------
@@ -704,10 +750,18 @@ with tabs[3]:
                                  low=r.low, high=r.high, verdict=r.verdict))
         L = pd.DataFrame(rows)
         targets = sorted(L["target"].unique())
-        pick_t = st.multiselect("Target regions", targets, default=targets, key="all_targets")
+        pick_t = st.multiselect("Target regions", targets, default=targets, key=f"all_targets_{want_weighted}")  # one key per weighting: the targets differ
+        all_models = sorted(L["model"].unique())
+        pick_m = st.multiselect("Climate models", all_models, default=all_models, key="all_models",
+                                help="Show one, some or all of the climate models. Rank, Average and Spread use only "
+                                     "the models chosen here.")
+        if not pick_m:
+            st.info("Choose at least one climate model.")
         fmt = ".2f" if col == "value" else ".1%"
-        for target in pick_t:
-            sub = L[L["target"] == target]
+        for target in pick_t if pick_m else []:
+            sub = L[(L["target"] == target) & L["model"].isin(pick_m)]
+            if sub.empty:
+                continue
             models = sorted(sub["model"].unique())
             st.subheader(target)
             st.caption(f"{len(models)} climate model(s): {', '.join(models)}. Error measured on {TASK_START} to "
@@ -735,7 +789,21 @@ with tabs[3]:
             totals = sub.groupby("model")["value"].sum().reindex(models)
             st.dataframe(wide.round(3 if col == "value" else 4), width="stretch")
             st.caption("Values add up to (µatm): " + ", ".join(f"{m} {t:.2f}" for m, t in totals.items())
-                       + ". Ranked by the average across models.")
+                       + (". Ranked by the average across the models shown." if len(models) > 1 else "."))
+            first_e = wide.iloc[0]
+            f_e = (lambda x: f"{x:.3f}") if col == "value" else (lambda x: f"{x:.1%}")
+            column_guide([
+                ("Rank", "1 = the most valuable data for this target on average.", "Biomes sorted by Average, highest first."),
+                ("Each climate model", "The biome's value in that model.",
+                 "The raw value: error removed (µatm), averaged over the random orders." if col == "value" else
+                 "The raw value divided by the sum of all values in that model, ignoring minus signs. 0.12 means 12%."),
+                ("Average", "The biome's typical value.", "Mean of the climate model columns."),
+                ("Spread", "How much the models disagree. Small = they agree. Not shown for a single model.",
+                 "Standard deviation of the climate model columns."),
+                ("Values add up to", "Total error removed by all biomes in each model.",
+                 "Sum of the raw values. With starting set size 0 this equals the error of guessing the average minus "
+                 "the error with all data."),
+            ], f"{wide.index[0]}: ({' + '.join(f_e(first_e[m]) for m in models)}) / {len(models)} = {f_e(first_e['Average'])}.")
         how_to_read(
             "- Each group of bars is one biome; each colored bar is one climate model.\n"
             "- **Bars to the right = that biome's data lowers the error** in that model. Bars to the left make "
@@ -845,6 +913,24 @@ with tabs[4]:
                        f"Share = value divided by the sum of the values' sizes ({abs_tot:.2f} µatm), so "
                        "the shares' sizes add up to 100% and a negative share means that data made the estimate worse.")
 
+        t5 = rank_df.iloc[0]
+        column_guide([
+            ("Rank", "1 = the most useful recent data for this target.", "Biomes sorted by Value, highest first."),
+            ("Value (µatm)", f"How much this biome's data from {valued_txt} lowers the error.",
+             "Older data is always in training. The recent data is added one biome at a time in random orders, and the "
+             "drops in error are averaged." + (" Then averaged over the climate models." if is_avg else "")),
+            ("Share of total", "The biome's part of all effects. 0.4 means 40%.",
+             "Value divided by the sum of all values, ignoring minus signs."
+             + (" Done in each model first, then averaged." if is_avg else "")),
+            (("Lowest model, Highest model", "How much the climate models disagree.",
+              "The smallest and largest value across the models.") if is_avg else
+             ("Range low, Range high", "Where the value would likely fall (95%) with different random orders.",
+              "Value minus or plus 1.96 times the standard error.")),
+            ("Verdict", "Whether we can trust the sign of the value.",
+             ("Helps if it is above 0 in every model, Hurts if below 0 in every model, otherwise Unclear." if is_avg else
+              "Helps if the whole range is above 0, Hurts if it is all below 0, otherwise Unclear.")),
+        ], f"{t5['biome']} is worth {t5['value']:.2f} µatm, which is {t5['share']:.0%} of the total.")
+
         st.subheader("How the cost of a gap grows")
         cols_t = ["gain", "base_rmse", "all_rmse"]
         trend = Wt[~Wt["is_alt"]].groupby("N")[cols_t].mean().reset_index()
@@ -901,6 +987,14 @@ with tabs[5]:
         st.caption(f"Error removed by adding the recent data, in µatm of {'area-weighted' if want_weighted else 'unweighted'} RMSE (error with older "
                    "data only minus error with the recent data too). Negative = the recent data made the "
                    "estimate worse. None = not finished yet.")
+        best_w = max(Ns)
+        ex_w = Wa[Wa["N"] == best_w].iloc[0]
+        column_guide([
+            ("Each row", "One climate model. The last row is their average.", "Average = mean of the rows above."),
+            ("1y, 3y, 5y", "What the last 1, 3 or 5 years of data are worth.",
+             "Error with older data only minus error with the recent data added, measured on those same years."),
+            ("3y alt", "What 2019, 2021 and 2023 are worth when 2020 and 2022 stay in training.", "Same subtraction."),
+        ], f"{ex_w['model']}, {best_w}y: {ex_w['base_rmse']:.2f} - {ex_w['all_rmse']:.2f} = {ex_w['gain']:.2f} µatm.")
         gl = alt.Chart(Wa).mark_line(point=alt.OverlayMarkDef(size=70), strokeWidth=2).encode(
             x=alt.X("N:Q", title="Years of recent data (N)", scale=alt.Scale(domain=[min(Ns), max(Ns)]),
                     axis=alt.Axis(values=Ns, format="d")),
@@ -940,30 +1034,72 @@ with tabs[5]:
         fmt = ".0%" if col == "share" else ".2f"
         unit = "share of total" if col == "share" else "µatm"
 
-        st.subheader("2. Average across models, by window length")
+        st.subheader("2. Each biome's value, by window length")
+        AVG_H = "All models (average)"
+        pick_h = st.selectbox("Climate model for this heatmap", [AVG_H] + sorted(A_all["model"].unique()), key="a_heat",
+                              help="Show the average over the climate models, or one climate model on its own.")
+        is_avg_h = pick_h == AVG_H
         M_all = A_all.groupby(["biome", "wshort"])[col].agg(["mean", "min", "max", "count"]).reset_index()
         M = A.groupby(["biome", "N"])[col].agg(["mean", "min", "max", "count"]).reset_index()
         order = (M[M["N"] == max(Ns)] if (M["N"] == max(Ns)).any() else M).groupby("biome")["mean"].mean() \
             .sort_values(ascending=False).index.tolist()
-        heat = alt.Chart(M_all).mark_rect().encode(
-            x=alt.X("wshort:O", title="Window (y = years; alt = every other year)", sort=wcols),
-            y=alt.Y("biome:N", sort=order, title=None, axis=alt.Axis(labelLimit=320)),
-            color=alt.Color("mean:Q", title=f"Average ({unit})", scale=alt.Scale(scheme="blueorange",
-                            domain=[-float(M["mean"].abs().max()), float(M["mean"].abs().max())], reverse=True), legend=alt.Legend(format=fmt)),
-            tooltip=[alt.Tooltip("biome", title="Biome"), alt.Tooltip("wshort", title="Window"),
-                     alt.Tooltip("mean", title="Average", format=fmt), alt.Tooltip("min", title="Lowest model", format=fmt),
-                     alt.Tooltip("max", title="Highest model", format=fmt), alt.Tooltip("count", title="Models")])
-        txt = alt.Chart(M_all).mark_text(fontSize=11).encode(
-            x=alt.X("wshort:O", sort=wcols), y=alt.Y("biome:N", sort=order), text=alt.Text("mean:Q", format=fmt))
+        if is_avg_h:
+            H = M_all.rename(columns={"mean": "cell"})
+            tips_h = [alt.Tooltip("cell", title="Average", format=fmt), alt.Tooltip("min", title="Lowest model", format=fmt),
+                      alt.Tooltip("max", title="Highest model", format=fmt), alt.Tooltip("count", title="Models")]
+        else:
+            H = A_all[A_all["model"] == pick_h].assign(cell=lambda d: d[col])
+            tips_h = [alt.Tooltip("value", title="Value (µatm)", format=".2f"),
+                      alt.Tooltip("share", title="Share of total", format=".1%"),
+                      alt.Tooltip("low", title="Range low (µatm)", format=".2f"),
+                      alt.Tooltip("high", title="Range high (µatm)", format=".2f"), alt.Tooltip("verdict", title="Verdict")]
+        # One color scale for every choice, so a shade means the same thing in each model and in the average.
+        top_h = float(max(A_all[col].abs().max(), M_all["mean"].abs().max()))
+        x_h = alt.X("wshort:O", title="Window (y = years; alt = every other year)", sort=wcols, axis=alt.Axis(labelAngle=0))
+        y_h = alt.Y("biome:N", sort=order, title=None, axis=alt.Axis(labelLimit=320))
+        heat = alt.Chart(H).mark_rect().encode(
+            x=x_h, y=y_h,
+            color=alt.Color("cell:Q", title=f"{'Average' if is_avg_h else 'Value'} ({unit})",
+                            scale=alt.Scale(scheme="blueorange", domain=[-top_h, top_h], reverse=True),
+                            legend=alt.Legend(format=fmt)),
+            tooltip=[alt.Tooltip("biome", title="Biome"), alt.Tooltip("wshort", title="Window")] + tips_h)
+        txt = alt.Chart(H).mark_text(fontSize=11).encode(
+            x=x_h, y=y_h, text=alt.Text("cell:Q", format=fmt),
+            color=alt.condition(f"abs(datum.cell) > {0.55 * top_h}", alt.value("white"), alt.value("black")))
         st.altair_chart(alt.layer(heat, txt).properties(height=24 * len(order) + 30), width="stretch")
-        how_to_read("- Each cell is one biome's value averaged over the climate models that have finished for "
-                    "that N. Blue = its recent data lowers the error; orange = it makes the estimate worse.\n"
+        st.caption((f"Average of {A_all['model'].nunique()} climate models." if is_avg_h else f"{pick_h} only.")
+                   + " Biomes stay in the same order (by the average for the longest window) and colors keep the same "
+                     "scale, so you can switch models and compare.")
+        how_to_read(("- Each cell is one biome's value averaged over the climate models.\n" if is_avg_h else
+                     f"- Each cell is one biome's value in {pick_h}.\n")
+                    + "- Blue = its recent data lowers the error; orange = it makes the estimate worse.\n"
                     "- Read across a row to see whether a biome matters more or less as the window grows.\n"
-                    "- Hover for the lowest and highest model, which shows how much the models agree.")
+                    "- An empty cell means there was no ship data from that biome in those years.\n"
+                    + ("- Hover for the lowest and highest model, which shows how much the models agree."
+                       if is_avg_h else "- Hover for the raw value, its uncertainty range and the verdict."))
 
         st.subheader("3. One biome's value over window length")
         pick_b = st.multiselect("Biomes", order, default=order[:3], key="a_biomes")
-        if pick_b:
+        pick_l = st.selectbox("Climate model for this chart", [AVG_H] + sorted(A_all["model"].unique()), key="a_line",
+                              help="Show the average over the climate models, or one climate model on its own.")
+        if pick_b and pick_l != AVG_H:
+            S1 = A[A["biome"].isin(pick_b) & (A["model"] == pick_l)].copy()
+            scale1 = (S1["share"] / S1["value"]).where(S1["value"] != 0) if col == "share" else pd.Series(1.0, S1.index)
+            S1["lo"], S1["hi"] = S1["low"] * scale1, S1["high"] * scale1
+            x1 = alt.X("N:Q", title="Years of recent data (N)", axis=alt.Axis(values=Ns, format="d"))
+            c1l = alt.Color("biome:N", legend=alt.Legend(title="Biome", orient="top", labelLimit=300))
+            band1 = alt.Chart(S1).mark_area(opacity=0.15).encode(
+                x=x1, y=alt.Y("lo:Q", title=f"Value ({unit})", axis=alt.Axis(format=fmt)), y2="hi:Q", color=c1l)
+            line1 = alt.Chart(S1).mark_line(point=alt.OverlayMarkDef(size=80), strokeWidth=3).encode(
+                x=x1, y=f"{col}:Q", color=c1l,
+                tooltip=[alt.Tooltip("biome", title="Biome"), alt.Tooltip("N", title="Years"),
+                         alt.Tooltip("value", title="Value (µatm)", format=".2f"),
+                         alt.Tooltip("share", title="Share of total", format=".1%"),
+                         alt.Tooltip("verdict", title="Verdict")])
+            st.altair_chart(alt.layer(band1, line1, zero).properties(height=320), width="stretch")
+            how_to_read(f"- Each line is one biome's value in {pick_l}. The shaded band is its uncertainty range (95%).\n"
+                        "- A rising line means that biome's recent data matters more when more years are missing.")
+        elif pick_b:
             S = A[A["biome"].isin(pick_b)]
             Mb = M[M["biome"].isin(pick_b)]
             band = alt.Chart(Mb).mark_area(opacity=0.15).encode(
@@ -990,6 +1126,13 @@ with tabs[5]:
                                  aggfunc="first").reindex(order)
         wide.columns = [f"{w} {m}" for _, w, m in wide.columns]
         st.dataframe(wide.round(3), width="stretch")
+        w6 = A_all[A_all["biome"] == order[0]].sort_values(["N", "model"]).iloc[-1]
+        column_guide([
+            ("biome", "Whose recent data is being valued.", "Sorted by the average value for the longest window."),
+            ("Each other column", "Window, then climate model. '5y CESM2' = the last 5 years in CESM2.",
+             "The raw value (µatm)." if col == "value" else
+             "The raw value divided by the sum of all values for that model and window, ignoring minus signs. 0.4 means 40%."),
+        ], f"{order[0]}, {w6['wshort']} {w6['model']}: {w6['value']:.2f} µatm, a share of {w6['share']:.0%}.")
         out = A_all.drop(columns=["wkey", "is_alt"]).assign(target=task_a).rename(columns={
             "target": "Target region", "model": "Climate model", "N": "Years of recent data", "wshort": "Window",
             "code": "Biome code",
@@ -1028,19 +1171,26 @@ with tabs[6]:
         if V.empty:
             st.info("No runs for this choice yet.")
         else:
-            G = V.groupby("season").agg(change=("error_change_uatm", "mean"), low=("error_change_uatm", "min"),
+            AVG_S = "All models (average)"
+            pick_s = st.selectbox("Climate model for this chart", [AVG_S] + sorted(V["model"].unique()), key="s_model",
+                                  help="Show the average over the climate models, or one climate model on its own. The "
+                                       "table below always lists every model.")
+            avg_s = pick_s == AVG_S
+            G = (V if avg_s else V[V["model"] == pick_s]).groupby("season").agg(change=("error_change_uatm", "mean"), low=("error_change_uatm", "min"),
                                         high=("error_change_uatm", "max"), ctrl=("control_mean_change_uatm", "mean"),
                                         rows=("n_removed", "mean"), full=("rmse_full_uatm", "mean"),
                                         models=("model", "nunique")).reset_index()
             order_s = [v for v in SEASONS.values() if v in set(G["season"])] + \
                       sorted(set(G["season"]) - set(SEASONS.values()))
             base_s = alt.Chart(G).encode(y=alt.Y("season:N", sort=order_s, title=None, axis=alt.Axis(labelLimit=320)))
-            tips_s = [alt.Tooltip("season", title="Removed"), alt.Tooltip("change", title="Error increase, average (µatm)", format=".2f"),
-                      alt.Tooltip("low", title="Lowest model", format=".2f"), alt.Tooltip("high", title="Highest model", format=".2f"),
+            tips_s = [alt.Tooltip("season", title="Removed"),
+                      alt.Tooltip("change", title="Error increase" + (", average" if avg_s else "") + " (µatm)", format=".2f"),
                       alt.Tooltip("ctrl", title="Random removal, average (µatm)", format=".2f"),
-                      alt.Tooltip("rows", title="Rows removed (average)", format=",.0f"),
-                      alt.Tooltip("full", title="Error with all data (µatm)", format=".2f"),
-                      alt.Tooltip("models", title="Models")]
+                      alt.Tooltip("rows", title="Rows removed" + (" (average)" if avg_s else ""), format=",.0f"),
+                      alt.Tooltip("full", title="Error with all data (µatm)", format=".2f")]
+            if avg_s:
+                tips_s += [alt.Tooltip("low", title="Lowest model", format=".2f"),
+                           alt.Tooltip("high", title="Highest model", format=".2f"), alt.Tooltip("models", title="Models")]
             chart_s = alt.layer(
                 base_s.mark_bar(cornerRadius=2, height=18, color=HELPS).encode(
                     x=alt.X("change:Q", title="Increase in error when removed (µatm)"), tooltip=tips_s),
@@ -1050,9 +1200,9 @@ with tabs[6]:
             ).properties(height=46 * len(G) + 40)
             st.altair_chart(chart_s, width="stretch")
             how_to_read(
-                "- **Blue bar** = how much the error goes up, on average over climate models, when that season's "
-                "measurements are removed. Longer = that data matters more.\n"
-                "- **Thin dark line** = lowest to highest climate model.\n"
+                "- **Blue bar** = how much the error goes up, " + ("on average over climate models" if avg_s else f"in {pick_s}")
+                + ", when that season's measurements are removed. Longer = that data matters more.\n"
+                + ("- **Thin dark line** = lowest to highest climate model.\n" if avg_s else "") +
                 "- **Orange tick** = removing the same number of random measurements from other months instead. "
                 "If the bar is much longer than the tick, that season's data is special, not just 'more data'.\n"
                 "- Use 'Only that season and region's cells' to see the local effect; over the whole ocean the "
@@ -1066,6 +1216,17 @@ with tabs[6]:
             st.caption("Increase in area-weighted RMSE (µatm) when that season's data is removed. Positive = the "
                        "estimate got worse without it. 'Random removal' drops the same number of rows from other "
                        "months in the same region (average of 3 draws).")
+            g7 = tbl.reindex(order_s).iloc[0]
+            column_guide([
+                ("season", "Which months and area were removed from training.", "Chosen for each run."),
+                ("Each climate model", "How much worse the estimate gets without that data.",
+                 "Error after removing the data minus error of the full model (µatm)."),
+                ("Average", "The typical increase in error.", "Mean of the climate model columns."),
+                ("Random removal, average", "A fair comparison: is it the season, or just having less data?",
+                 "The same number of rows removed at random from other months, 3 times per model, then averaged."),
+                ("Rows removed, average", "How much data was taken out.", "Training rows removed, averaged over models."),
+            ], f"{order_s[0]}: removing it raises the error by {g7['Average']:.2f} µatm, against "
+               f"{g7['Random removal, average']:.2f} for random removal of about {g7['Rows removed, average']:,.0f} rows.")
             st.download_button("Download these values (CSV)", V.drop(columns=["cells_kind"]).to_csv(index=False),
                                file_name=f"season_removal_{tgt_s}_{rem_s.replace(' ', '_').lower()}_{cell_s}.csv")
 
@@ -1091,6 +1252,12 @@ with tabs[7]:
             "Starting set": ["; ".join(names[i] for i in p[:m0]) for p in perms],
             "Then added, in this order": [" > ".join(names[i] for i in p[m0:]) for p in perms],
         }), width="stretch", hide_index=True, height=300)
+        column_guide([
+            ("Order #", "Which random order this is.", f"1 to {len(perms)}, drawn with a fixed random seed."),
+            ("Starting set", "Biomes used from the start, with no credit.", f"The first {m0} biomes in the order."),
+            ("Then added, in this order", "Biomes added one at a time. Each gets credit for the change in error.",
+             "The rest of the order, left to right."),
+        ])
         coal = pd.DataFrame([{"Number of biomes": bin(m).count("1"), "Error (µatm)": -s,
                               "Biomes included": "; ".join(names[i] for i in range(len(names)) if m >> i & 1)
                               or "(none: guess the average)"} for m, s in lookup.items()])
@@ -1102,6 +1269,13 @@ with tabs[7]:
         st.markdown(f"**Combinations trained:** showing {len(view):,d} of {len(coal):,d}")
         st.dataframe(view.sort_values(["Number of biomes", "Error (µatm)"]).round(2), width="stretch",
                      hide_index=True, height=350)
+        column_guide([
+            ("Number of biomes", "How many biomes' data the model was trained on.", "Count of the biomes in the last column."),
+            ("Error (µatm)", "How wrong the estimate is with only that data. Lower is better.",
+             "RMSE: square the errors on the target region's cells, average them, take the square root."),
+            ("Biomes included", "Which biomes' data was used.", "One combination from the random orders."),
+        ], f"with no data the error is {-lookup[0]:.2f} µatm. With all {len(names)} biomes it is "
+           f"{-lookup[max(lookup)]:.2f} µatm.")
         glossary("Combinations (permutations)", "Minimum combination size")
 
 # ---- Run plots -------------------------------------------------------------

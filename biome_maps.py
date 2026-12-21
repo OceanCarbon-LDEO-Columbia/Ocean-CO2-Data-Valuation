@@ -5,6 +5,7 @@ from threading import RLock
 
 import streamlit as st
 
+from column_guide import column_guide
 from valuation_summary import dashboard_figure, dashboard_table
 
 
@@ -69,3 +70,20 @@ def show_maps(runs, shapley, settings_for):
     b.download_button("Download map values (CSV)", table.to_csv(index=False), f"{stem}.csv", "text/csv")
     with st.expander("View map values"):
         st.dataframe(table, hide_index=True, width="stretch")
+    guide = [("biome, biome_name", "The biome's number and short code.", "Pacific equatorial biomes 5 and 6 are one source, shown as 5.")]
+    if len(values) > 1:
+        guide += [
+            ("(model)_norm_alt", "The biome's value in that model. 1 = that model's most valuable biome.",
+             "Raw value divided by the largest value in that model."),
+            ("n_models", "How many models have a value for this biome.", "Count of the model columns."),
+            ("mean_norm_alt", "The left map.", "Mean of the model columns."),
+            ("std_norm_alt", "The right map: how much the models disagree.", "Standard deviation of the model columns.")]
+        best = table.loc[table["mean_norm_alt"].idxmax()]
+        example = (f"{best['biome_name']} averages {best['mean_norm_alt']:.2f}, the highest on the left map, with a "
+                   f"spread of {best['std_norm_alt']:.2f}.")
+    else:
+        guide += [("shapley", "Error removed by this biome's data (µatm).", "Average over the random orders."),
+                  ("norm_alt", "The value on the map. 1 = the most valuable biome.", "shapley divided by the largest shapley.")]
+        best = table.loc[table["shapley"].abs().sub(table["shapley"].median()).abs().idxmin()]
+        example = f"{best['biome_name']}: {best['shapley']:.2f} / {table['shapley'].max():.2f} = {best['norm_alt']:.2f}."
+    column_guide(guide, example)
