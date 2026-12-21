@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+from annual_errors import show_annual
 from biome_maps import show_maps
 
 HELPS, HURTS, UNCLEAR, AXIS = "#2a78d6", "#eb6834", "#a8a69f", "#c3c2b7"
@@ -515,9 +516,10 @@ def settings_for(row) -> tuple[int, int]:
     return min(n_perm, int(row["n_permutations"])), max(min_size, int(row["min_size"]))
 
 
-tabs = st.tabs(["Start here", "Which data matters?", "Compare climate models", "Every model and target",
-                "Missing recent data", "Recent data: all models", "Season removal", "Details: combinations",
-                "Biome maps"])
+tabs = list(st.tabs(["Start here", "Which data matters?", "Compare climate models", "Every model and target",
+                "Missing recent data", "Recent data: all models", "Season removal", "Year by year",
+                "Details: combinations", "Biome maps"]))
+year_tab = tabs.pop(7)  # taken out so the numbered tabs below keep their positions
 
 # ---- Start here ----------------------------------------------------------
 with tabs[0]:
@@ -542,7 +544,10 @@ with tabs[0]:
         "- **Season removal:** how much worse the estimate gets without one season's measurements in the "
         "south (e.g. winter, June to August, south of 30°S), compared with removing the same number of "
         "random measurements.\n"
-        "- **Biome maps** shows normalized source values for one model or their mean and spread across models.\n"
+        "- **Year by year:** the error of the estimate in each year from 2008 to 2023, and whether it is "
+        "rising or falling.\n"
+        "- **Biome maps** shows normalized source values for one model or their mean and spread across models, "
+        "plus the pipeline's own charts for each run.\n"
         "- **Details: combinations** shows the sampled groups behind the estimates.")
     st.subheader("Definitions")
     for term, text in GLOSSARY.items():
@@ -1064,6 +1069,10 @@ with tabs[6]:
             st.download_button("Download these values (CSV)", V.drop(columns=["cells_kind"]).to_csv(index=False),
                                file_name=f"season_removal_{tgt_s}_{rem_s.replace(' ', '_').lower()}_{cell_s}.csv")
 
+# ---- Year by year ----------------------------------------------------------
+with year_tab:
+    show_annual(results_dir)
+
 # ---- Details: combinations -----------------------------------------------
 with tabs[7]:
     if runs.empty:
@@ -1100,9 +1109,23 @@ with tabs[8]:
     show_maps(runs, shapley, settings_for)
     if not runs.empty and any((Path(f) / "plots").is_dir() for f in runs.folder):
         st.subheader("Saved run plots")
+        st.caption("Charts from the valuation pipeline for one run. They use all 200 orders, so the sliders in the "
+                   "sidebar do not change them.")
+        PLOT_NOTES = {
+            "count_vs_approx_shapley": "Number of measurements vs value (µatm), one dot per biome. If more data always "
+                                       "meant more value, the dots would rise from left to right.",
+            "negative_approx_shapley_sources": "Biomes whose data increased the error on average (µatm).",
+            "cumulative_contribution_curve": "Running total of value (µatm), adding biomes from most to least valuable. "
+                                             "The right axis shows it as a fraction.",
+            "sampled_utility_vs_coalition_size": "Error with its sign flipped (µatm) against the number of biomes used in "
+                                                 "training. Higher is better. The dotted line is guessing the average.",
+        }
         pick_p = st.selectbox("Climate model and target region", runs["label"], key="plot_pick")
         pngs = sorted((Path(runs.set_index("label").loc[pick_p, "folder"]) / "plots").glob("*.png"))
         if not pngs:
             st.info("No plots saved for this run.")
         for p in pngs:
-            st.image(str(p), caption=re.sub(r"^\d+_", "", p.stem).replace("_", " ").capitalize(), width="stretch")
+            name_p = re.sub(r"^\d+_", "", p.stem)
+            st.image(str(p), caption=PLOT_NOTES.get(name_p, name_p.replace("_", " ").capitalize()), width="stretch")
+        if pngs and not any("negative" in p.stem for p in pngs):
+            st.caption("No biome has a negative value in this run, so there is no negative sources chart.")

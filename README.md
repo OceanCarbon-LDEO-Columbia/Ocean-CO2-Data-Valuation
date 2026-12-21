@@ -58,6 +58,12 @@ For [Streamlit Community Cloud](https://share.streamlit.io/), select this reposi
 
 This repository contains the explorer and saved results. Reproducing the training runs requires the separate valuation pipeline and model inputs.
 
+## Year by year
+
+Open **Year by year** to see the error of the reconstruction in each year from 2008 to 2023. Choose a target and RMSE, bias or error removed. The model is trained once on all years and then scored separately for each year. The tab reports a straight line trend for each climate model.
+
+The values come from `Results/min0_annual_endpoints.csv` (5 models, 3 targets, 16 years). Error removed compares against one fixed guess, the average of the training data. That guess fits later years less well, so a rising line does not show that ship data became more valuable. The file contains no annual Shapley values.
+
 ## Biome maps
 
 Open **Biome maps** and choose **By ocean area** in the sidebar for the global target or **Unweighted** for biomes 11 and 16. Select a single climate model or **Across models**. The maps use the current permutation and minimum coalition size settings. Download the figure as a PNG or its values as a CSV.
@@ -65,3 +71,7 @@ Open **Biome maps** and choose **By ocean area** in the sidebar for the global t
 The maps use [valuation_summary.py](valuation_summary.py) to divide each source value by that model's largest positive Shapley value. The two panels show the mean and sample standard deviation of those normalized values across models. A yellow outline marks a regional target. Gray indicates land or missing values.
 
 The bundled one-degree grid in `biomes_1deg.npz` comes from the project's `biomes_lat_lon_source.csv` lookup, with biomes 5 and 6 combined. The dashboard requires no LEAP credentials to draw maps.
+
+## Saved run plots
+
+Below the maps, **Saved run plots** shows the pipeline's charts for one run: measurement count against value, negative sources, cumulative contribution and score against the number of biomes. They are stored in `Results/<run>/plots/` and were drawn from the saved scores with the plotting function in the valuation pipeline. A run with no negative values has no negative sources chart.
